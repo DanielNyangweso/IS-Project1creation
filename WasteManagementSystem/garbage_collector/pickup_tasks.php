@@ -6,14 +6,39 @@ include("../config/db.php");
 include("../config/auth.php");
 include("../config/pickup_points.php");
 include("../config/communication.php");
+include("../config/report_workflow.php");
 
 requireRole('garbage_collector');
 ensurePickupPointTables($conn);
 ensureCommunicationTables($conn);
+ensureReportWorkflowSchema($conn);
 
 $collectorId = (int) $_SESSION['user_id'];
+backfillCollectorPickupTasksFromReports($conn, $collectorId);
 $feedback = '';
 $feedbackType = 'approved';
+
+$unreadNotifications = getUnreadNotificationCount($conn, $collectorId, 'garbage_collector');
+
+$officerAssignedTasks = mysqli_query(
+    $conn,
+    "SELECT r.report_id, r.location, r.risk_level, r.status, r.created_at, u.fullname AS reporter_name
+    FROM reports r
+    LEFT JOIN users u ON u.id = r.user_id
+    WHERE (
+        r.collector_user_id='$collectorId' OR
+        ((r.collector_user_id IS NULL OR r.collector_user_id='0') AND r.assigned_user_id='$collectorId')
+    )
+    AND (
+        r.status='Officer Assigned' OR
+        r.status='Collector Assigned' OR
+        r.status='Collected' OR
+        r.status='Collected Awaiting Delivery' OR
+        r.status='Delivery Reported' OR
+        r.status='Completed Awaiting Verification'
+    )
+    ORDER BY r.created_at DESC, r.report_id DESC"
+);
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $action = $_POST['action'] ?? '';
@@ -96,6 +121,78 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $feedback = 'Unable to save sorting log.';
             $feedbackType = 'rejected';
         }
+    } elseif ($action === 'send_feedback') {
+        $targetType = trim($_POST['target_type'] ?? '');
+        $targetId = (int) ($_POST['target_id'] ?? 0);
+        $message = trim($_POST['feedback_message'] ?? '');
+
+        if ($targetId <= 0 || $message === '') {
+            $feedback = 'Feedback target and message are required.';
+            $feedbackType = 'rejected';
+        } elseif (!in_array($targetType, ['pickup_task', 'waste_report'], true)) {
+            $feedback = 'Invalid feedback target selected.';
+            $feedbackType = 'rejected';
+        } else {
+            $isOwnedByCollector = false;
+
+            if ($targetType === 'pickup_task') {
+                $ownershipResult = mysqli_query(
+                    $conn,
+                    "SELECT id FROM pickup_tasks
+                    WHERE id='$targetId' AND collector_user_id='$collectorId'
+                    LIMIT 1"
+                );
+
+                $isOwnedByCollector = $ownershipResult && mysqli_num_rows($ownershipResult) === 1;
+            } else {
+                $ownershipResult = mysqli_query(
+                    $conn,
+                    "SELECT report_id FROM reports
+                    WHERE report_id='$targetId' AND (
+                        collector_user_id='$collectorId' OR
+                        (collector_user_id IS NULL AND assigned_user_id='$collectorId')
+                    )
+                    LIMIT 1"
+                );
+
+                $isOwnedByCollector = $ownershipResult && mysqli_num_rows($ownershipResult) === 1;
+            }
+
+            if (!$isOwnedByCollector) {
+                $feedback = 'You can only send feedback for work assigned to you.';
+                $feedbackType = 'rejected';
+            } else {
+                $targetLabel = $targetType === 'pickup_task' ? "pickup task #$targetId" : "report #$targetId";
+                $fullMessage = "Collector user #$collectorId feedback for $targetLabel: $message";
+
+                $sentToOfficer = createRoleNotification(
+                    $conn,
+                    'Collector Feedback',
+                    $fullMessage,
+                    $collectorId,
+                    'environmental_officer',
+                    $targetType,
+                    $targetId
+                );
+
+                $sentToAdmin = createRoleNotification(
+                    $conn,
+                    'Collector Feedback',
+                    $fullMessage,
+                    $collectorId,
+                    'admin',
+                    $targetType,
+                    $targetId
+                );
+
+                if ($sentToOfficer && $sentToAdmin) {
+                    $feedback = 'Feedback sent successfully.';
+                } else {
+                    $feedback = 'Unable to send feedback right now.';
+                    $feedbackType = 'rejected';
+                }
+            }
+        }
     }
 }
 
@@ -106,6 +203,17 @@ $tasks = mysqli_query(
     INNER JOIN pickup_points pp ON pp.id = pt.pickup_point_id
     WHERE pt.collector_user_id='$collectorId'
     ORDER BY pt.scheduled_date DESC, pt.id DESC"
+);
+
+$orders = mysqli_query(
+    $conn,
+    "SELECT report_id, location, risk_level, status, collection_note, delivery_note, created_at
+    FROM reports
+    WHERE (
+        collector_user_id='$collectorId' OR
+        (collector_user_id IS NULL AND assigned_user_id='$collectorId')
+    )
+    ORDER BY report_id DESC"
 );
 
 ?>
@@ -120,10 +228,19 @@ $tasks = mysqli_query(
 
 <body>
     <main class="page">
-        <section class="card">
-            <h2>My Pickup Tasks</h2>
-            <p class="small-muted">Update pickup status and record sorted waste quantities collected at each pickup
-                point.</p>
+        <div class="with-sidebar">
+            <aside class="card sidebar-nav">
+                <div class="nav-links">
+                    <a class="btn" href="dashboard.php">Home</a>
+                    <a class="btn" href="report_collections.php">Area Collection Reports</a>
+                    <a class="btn" href="pickup_tasks.php">View Tasks</a>
+                    <a class="btn" href="../notifications.php">Notifications (<?php echo $unreadNotifications; ?>)</a>
+                    <a class="btn btn-danger" href="../logout.php">Logout</a>
+                </div>
+            </aside>
+
+            <section class="card content-panel">
+            <h2>Assigned Tasks From Environmental Officer</h2>
 
             <?php if ($feedback !== '') { ?>
                 <p class="badge <?php echo $feedbackType; ?>"><?php echo htmlspecialchars($feedback); ?></p>
@@ -131,67 +248,41 @@ $tasks = mysqli_query(
 
             <table>
                 <tr>
-                    <th>Task</th>
-                    <th>Pickup Point</th>
-                    <th>Zone</th>
-                    <th>Date</th>
+                    <th>Report ID</th>
+                    <th>Reporter</th>
+                    <th>Location</th>
+                    <th>Risk</th>
                     <th>Status</th>
-                    <th>Actions</th>
+                    <th>Assigned At</th>
+                    <th>Action</th>
                 </tr>
-                <?php while ($task = mysqli_fetch_assoc($tasks)) { ?>
+                <?php if ($officerAssignedTasks && mysqli_num_rows($officerAssignedTasks) > 0) { ?>
+                    <?php while ($task = mysqli_fetch_assoc($officerAssignedTasks)) { ?>
+                        <tr>
+                            <td>#<?php echo (int) $task['report_id']; ?></td>
+                            <td><?php echo htmlspecialchars($task['reporter_name'] ?? 'Unknown'); ?></td>
+                            <td><?php echo htmlspecialchars($task['location']); ?></td>
+                            <td><?php echo htmlspecialchars($task['risk_level'] ?? 'Low'); ?></td>
+                            <?php
+                            $statusLabel = (string) ($task['status'] ?? '');
+                            if ($statusLabel === 'Delivery Reported') {
+                                $statusLabel = 'Collected';
+                            }
+                            ?>
+                            <td><span class="badge pending"><?php echo htmlspecialchars($statusLabel); ?></span></td>
+                            <td><?php echo htmlspecialchars($task['created_at']); ?></td>
+                            <td><a class="btn btn-secondary" href="report_collections.php">Open Task</a></td>
+                        </tr>
+                    <?php } ?>
+                <?php } else { ?>
                     <tr>
-                        <td>#<?php echo (int) $task['id']; ?></td>
-                        <td><?php echo htmlspecialchars($task['point_name']); ?></td>
-                        <td><?php echo htmlspecialchars($task['zone_name']); ?></td>
-                        <td><?php echo htmlspecialchars($task['scheduled_date']); ?></td>
-                        <td><span class="badge pending"><?php echo htmlspecialchars($task['status']); ?></span></td>
-                        <td>
-                            <form action="pickup_tasks.php" method="POST" style="margin-bottom: 10px;">
-                                <input type="hidden" name="action" value="update_status">
-                                <input type="hidden" name="task_id" value="<?php echo (int) $task['id']; ?>">
-
-                                <select name="status" required>
-                                    <option value="Pending Collection" <?php echo $task['status'] === 'Pending Collection' ? 'selected' : ''; ?>>Pending Collection</option>
-                                    <option value="Collected" <?php echo $task['status'] === 'Collected' ? 'selected' : ''; ?>>Collected</option>
-                                    <option value="Delivered" <?php echo $task['status'] === 'Delivered' ? 'selected' : ''; ?>>Delivered</option>
-                                </select>
-                                <input type="text" name="collector_note" placeholder="Collection note (optional)">
-                                <button type="submit">Save Status</button>
-                            </form>
-
-                            <form action="pickup_tasks.php" method="POST">
-                                <input type="hidden" name="action" value="log_sorting">
-                                <input type="hidden" name="task_id" value="<?php echo (int) $task['id']; ?>">
-                                <input type="hidden" name="pickup_point_id"
-                                    value="<?php echo (int) $task['pickup_point_id']; ?>">
-
-                                <label>Organic (kg)</label>
-                                <input type="number" step="0.01" min="0" name="organic_kg" value="0" required>
-                                <label>Recyclable (kg)</label>
-                                <input type="number" step="0.01" min="0" name="recyclable_kg" value="0" required>
-                                <label>Residual (kg)</label>
-                                <input type="number" step="0.01" min="0" name="residual_kg" value="0" required>
-                                <label>Hazardous (kg)</label>
-                                <input type="number" step="0.01" min="0" name="hazardous_kg" value="0" required>
-                                <label>Contamination Level</label>
-                                <select name="contamination_level" required>
-                                    <option value="Low">Low</option>
-                                    <option value="Medium">Medium</option>
-                                    <option value="High">High</option>
-                                </select>
-                                <input type="text" name="sorting_note" placeholder="Sorting note (optional)">
-                                <button type="submit">Log Sorting</button>
-                            </form>
-                        </td>
+                        <td colspan="7" class="small-muted">No new tasks assigned by the environmental officer yet.</td>
                     </tr>
                 <?php } ?>
             </table>
 
-            <div class="inline-actions">
-                <a class="btn" href="dashboard.php">Back to Dashboard</a>
-                <a class="btn btn-danger" href="../logout.php">Logout</a>
-            </div>
-        </section>
+            </section>
+        </div>
     </main>
 </body>
 

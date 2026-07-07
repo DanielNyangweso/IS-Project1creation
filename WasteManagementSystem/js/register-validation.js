@@ -9,107 +9,125 @@ document.addEventListener('DOMContentLoaded', function () {
     var email = document.getElementById('email');
     var password = document.getElementById('password');
     var confirmPassword = document.getElementById('confirm_password');
+    var reqLength = document.getElementById('req_password_length');
+    var reqUpper = document.getElementById('req_password_upper');
+    var reqSymbol = document.getElementById('req_password_symbol');
 
-    function setError(inputElement, errorId, message) {
+    function setErrorMessages(inputElement, errorId, messages) {
         var errorElement = document.getElementById(errorId);
 
         if (!inputElement || !errorElement) {
             return;
         }
 
-        if (message === '') {
+        if (!messages || messages.length === 0) {
             errorElement.textContent = '';
             errorElement.classList.add('hidden');
             inputElement.classList.remove('input-error');
             return;
         }
 
-        errorElement.textContent = message;
+        errorElement.innerHTML = messages.join('<br>');
         errorElement.classList.remove('hidden');
         inputElement.classList.add('input-error');
     }
 
+    function updateRequirementIndicator(element, passed) {
+        if (!element) {
+            return;
+        }
+
+        element.classList.toggle('req-ok', passed);
+        element.classList.toggle('req-missing', !passed);
+    }
+
+    function updatePasswordRequirementHints(value) {
+        updateRequirementIndicator(reqLength, value.length >= 8);
+        updateRequirementIndicator(reqUpper, /[A-Z]/.test(value));
+        updateRequirementIndicator(reqSymbol, /[^A-Za-z0-9]/.test(value));
+    }
+
     function validateFullname() {
         var value = fullname.value.trim();
+        var messages = [];
 
         if (value === '') {
-            setError(fullname, 'err_fullname', 'Full name is required.');
-            return false;
+            messages.push('Full name is required.');
         }
 
         if (!/^\S+\s+\S+.*$/.test(value)) {
-            setError(fullname, 'err_fullname', 'Please enter at least two names.');
-            return false;
+            messages.push('Please enter at least two names.');
         }
 
-        setError(fullname, 'err_fullname', '');
-        return true;
+        setErrorMessages(fullname, 'err_fullname', messages);
+        return messages.length === 0;
     }
 
     function validateEmail() {
         var value = email.value.trim();
+        var messages = [];
 
         if (value === '') {
-            setError(email, 'err_email', 'Email is required.');
-            return false;
+            messages.push('Email is required.');
         }
 
         if (value.indexOf('@') === -1) {
-            setError(email, 'err_email', 'Email must include the @ symbol.');
-            return false;
+            messages.push('Email must include the @ symbol.');
         }
 
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) {
-            setError(email, 'err_email', 'Please enter a valid email address.');
-            return false;
+            messages.push('Please enter a valid email address.');
         }
 
-        setError(email, 'err_email', '');
-        return true;
+        setErrorMessages(email, 'err_email', messages);
+        return messages.length === 0;
     }
 
     function validatePassword() {
         var value = password.value;
+        var messages = [];
+        var requirementIssues = 0;
+
+        updatePasswordRequirementHints(value);
 
         if (value === '') {
-            setError(password, 'err_password', 'Password is required.');
-            return false;
+            messages.push('Password is required.');
         }
 
         if (value.length < 8) {
-            setError(password, 'err_password', 'Password must be at least 8 characters.');
-            return false;
+            requirementIssues += 1;
         }
 
         if (!/[A-Z]/.test(value)) {
-            setError(password, 'err_password', 'Password must include at least one uppercase letter.');
-            return false;
+            requirementIssues += 1;
         }
 
         if (!/[^A-Za-z0-9]/.test(value)) {
-            setError(password, 'err_password', 'Password must include at least one symbol.');
-            return false;
+            requirementIssues += 1;
         }
 
-        setError(password, 'err_password', '');
-        return true;
+        if (value !== '' && requirementIssues > 0) {
+            messages.push('Please satisfy all password requirements listed above.');
+        }
+
+        setErrorMessages(password, 'err_password', messages);
+        return messages.length === 0;
     }
 
     function validateConfirmPassword() {
         var value = confirmPassword.value;
+        var messages = [];
 
         if (value === '') {
-            setError(confirmPassword, 'err_confirm_password', 'Please confirm your password.');
-            return false;
+            messages.push('Please confirm your password.');
         }
 
         if (value !== password.value) {
-            setError(confirmPassword, 'err_confirm_password', 'Passwords do not match.');
-            return false;
+            messages.push('Passwords do not match.');
         }
 
-        setError(confirmPassword, 'err_confirm_password', '');
-        return true;
+        setErrorMessages(confirmPassword, 'err_confirm_password', messages);
+        return messages.length === 0;
     }
 
     fullname.addEventListener('input', validateFullname);
@@ -122,6 +140,8 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     });
     confirmPassword.addEventListener('input', validateConfirmPassword);
+
+    updatePasswordRequirementHints('');
 
     form.addEventListener('submit', function (event) {
         var valid = true;

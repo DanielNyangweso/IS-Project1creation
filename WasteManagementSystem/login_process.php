@@ -3,6 +3,23 @@
 session_start();
 
 include("config/db.php");
+include("config/password_reset.php");
+
+function ensureUsersIsActiveColumn(mysqli $conn): void
+{
+    $columnCheck = mysqli_query($conn, "SHOW COLUMNS FROM users LIKE 'is_active'");
+
+    if (!$columnCheck || mysqli_num_rows($columnCheck) === 0) {
+        mysqli_query(
+            $conn,
+            "ALTER TABLE users
+            ADD COLUMN is_active TINYINT(1) NOT NULL DEFAULT 1"
+        );
+    }
+}
+
+ensureUserSafeWordColumn($conn);
+ensureUsersIsActiveColumn($conn);
 
 $email = trim($_POST['email']);
 $password = $_POST['password'];
@@ -34,21 +51,43 @@ if (mysqli_num_rows($result) == 1) {
         exit;
     }
 
+    $isActive = (int) ($user['is_active'] ?? 1);
+    if ($isActive !== 1) {
+        header("Location: login.php?error=This+account+is+disabled.+Contact+an+administrator");
+        exit;
+    }
+
     $_SESSION['user_id'] = $user['id'];
     $_SESSION['fullname'] = $user['fullname'];
     $_SESSION['role'] = $user['role'];
 
+    $dashboardPath = '';
+
     if ($user['role'] == 'community_member') {
-        header("Location: community/dashboard.php");
+        $dashboardPath = 'community/dashboard.php';
     } elseif ($user['role'] == 'garbage_collector') {
-        header("Location: garbage_collector/dashboard.php");
+        $dashboardPath = 'garbage_collector/dashboard.php';
     } elseif ($user['role'] == 'environmental_officer') {
-        header("Location: officer/dashboard.php");
-    } elseif ($user['role'] == 'admin') {
-        header("Location: admin/dashboard.php");
+        $dashboardPath = 'officer/dashboard.php';
+    } elseif (
+        $user['role'] == 'admin' ||
+        $user['role'] == 'account_admin' ||
+        $user['role'] == 'operations_admin' ||
+        $user['role'] == 'communications_admin'
+    ) {
+        $dashboardPath = 'admin/dashboard.php';
     } else {
         header("Location: login.php?error=Unknown+user+role");
+        exit;
     }
+
+    $safeWordHash = trim((string) ($user['safe_word_hash'] ?? ''));
+    if ($safeWordHash === '') {
+        header("Location: set_safe_word.php?next=" . urlencode($dashboardPath));
+        exit;
+    }
+
+    header("Location: $dashboardPath");
 
     exit;
 

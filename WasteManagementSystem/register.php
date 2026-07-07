@@ -23,9 +23,16 @@ if (isset($_GET['success'])) {
 
 <body>
     <main class="page">
-        <section class="card">
-            <h2>Create Account</h2>
-            <p class="small-muted">Register as a community member to submit and track waste reports.</p>
+        <div class="with-sidebar">
+            <aside class="card sidebar-nav">
+                <div class="nav-links">
+                    <a class="btn" href="login.php">Go to Login</a>
+                    <a class="btn" href="index.php">Back to Home</a>
+                </div>
+            </aside>
+
+            <section class="card content-panel">
+                <h2>Create Member Account</h2>
 
             <?php if ($error != '') { ?>
                 <p class="badge rejected"><?php echo htmlspecialchars($error); ?></p>
@@ -46,27 +53,24 @@ if (isset($_GET['success'])) {
 
                 <label for="password">Password</label>
                 <input id="password" type="password" name="password" minlength="8" required>
+                <div class="requirements-box" aria-live="polite">
+                    <p class="small-muted">Password requirements:</p>
+                    <ul class="requirements-list">
+                        <li id="req_password_length" class="req-missing">At least 8 characters</li>
+                        <li id="req_password_upper" class="req-missing">At least one uppercase letter</li>
+                        <li id="req_password_symbol" class="req-missing">At least one symbol (for example: ! @ # $)</li>
+                    </ul>
+                </div>
                 <p id="err_password" class="field-error hidden"></p>
 
                 <label for="confirm_password">Confirm Password</label>
                 <input id="confirm_password" type="password" name="confirm_password" minlength="8" required>
                 <p id="err_confirm_password" class="field-error hidden"></p>
 
-                <label for="role">Register As</label>
-                <select id="role" name="role" required>
-                    <option value="community_member">Community Member</option>
-                    <option value="garbage_collector">Garbage Collector</option>
-                    <option value="environmental_officer">Environmental Officer</option>
-                </select>
-
                 <button type="submit">Create Account</button>
             </form>
-
-            <div class="inline-actions">
-                <a class="btn" href="login.php">Go to Login</a>
-                <a class="btn" href="index.php">Back to Home</a>
-            </div>
-        </section>
+            </section>
+        </div>
     </main>
     <script src="js/register-validation.js"></script>
 </body>

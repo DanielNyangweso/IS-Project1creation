@@ -5,6 +5,7 @@ session_start();
 include("../config/db.php");
 include("../config/auth.php");
 include("../config/communication.php");
+include("../config/pickup_points.php");
 
 requireRole('community_member');
 ensureCommunicationTables($conn);
@@ -18,10 +19,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     $message = "Invalid request method.";
 } else {
     $location = trim($_POST['location'] ?? '');
+    $roadName = trim($_POST['road_name'] ?? '');
+    $landmarkName = trim($_POST['landmark_name'] ?? '');
     $description = trim($_POST['description'] ?? '');
 
-    if ($location === '' || $description === '') {
-        $message = "Location and description are required.";
+    $divisionPickupMap = [];
+    foreach (getKiberaPickupPointBlueprint() as $point) {
+        $divisionPickupMap[$point['zone_name']] = $point['point_name'] . ' - ' . $point['location_note'];
+    }
+
+    if ($location === '' || $roadName === '' || $landmarkName === '' || $description === '') {
+        $message = "Division, road, landmark, and description are required.";
+    } elseif (!isValidKiberaDivision($location)) {
+        $message = "Please select a valid Kibera division.";
+    } elseif (!isValidKiberaRoadForDivision($location, $roadName)) {
+        $message = "Please select a valid road for the chosen division.";
+    } elseif (!isValidKiberaLandmarkForRoad($location, $roadName, $landmarkName)) {
+        $message = "Please select a valid landmark for the chosen road.";
     } elseif (!isset($_FILES['image']) || $_FILES['image']['error'] !== UPLOAD_ERR_OK) {
         $message = "Image upload failed. Please choose an image and try again.";
     } else {
@@ -32,40 +46,74 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
         if (!move_uploaded_file($temp_name, $targetPath)) {
             $message = "Could not save uploaded image. Please try again.";
         } else {
-            $escapedLocation = mysqli_real_escape_string($conn, $location);
+            $pickupPoint = $divisionPickupMap[$location] ?? '';
+            $locationLabel = $location . ' | Road: ' . $roadName . ' | Landmark: ' . $landmarkName;
+
+            if ($pickupPoint !== '') {
+                $locationLabel .= ' | Nearest Pickup Point: ' . $pickupPoint;
+            }
+
+            $escapedLocation = mysqli_real_escape_string($conn, $locationLabel);
             $escapedDescription = mysqli_real_escape_string($conn, $description);
             $escapedImage = mysqli_real_escape_string($conn, $image);
 
-            $sql = "INSERT INTO reports
-            (user_id,image,location,description)
-            VALUES
-            ('$user_id','$escapedImage','$escapedLocation','$escapedDescription')";
+            $duplicateResult = mysqli_query(
+                $conn,
+                "SELECT report_id FROM reports
+                WHERE location='$escapedLocation'
+                AND status IN (
+                    'Pending',
+                    'Officer Assigned',
+                    'Collector Assigned',
+                    'Collected',
+                    'Collected Awaiting Delivery',
+                    'Delivery Reported',
+                    'Completed Awaiting Verification'
+                )
+                ORDER BY report_id DESC
+                LIMIT 1"
+            );
 
-            if (mysqli_query($conn, $sql)) {
-                $reportId = (int) mysqli_insert_id($conn);
-                createRoleNotification(
-                    $conn,
-                    'New Community Waste Report',
-                    "A new waste report #$reportId has been submitted at $location and needs risk assessment.",
-                    (int) $user_id,
-                    'environmental_officer',
-                    'waste_report',
-                    $reportId
-                );
-                createRoleNotification(
-                    $conn,
-                    'New Community Waste Report',
-                    "A new waste report #$reportId has been submitted at $location and needs risk assessment.",
-                    (int) $user_id,
-                    'admin',
-                    'waste_report',
-                    $reportId
-                );
+            if ($duplicateResult && mysqli_num_rows($duplicateResult) === 1) {
+                $duplicate = mysqli_fetch_assoc($duplicateResult);
+                $existingReportId = (int) ($duplicate['report_id'] ?? 0);
+
                 $isSuccess = true;
-                $pageTitle = "Report Submitted";
-                $message = "Your waste report has been submitted successfully and is now pending review.";
+                $pageTitle = 'Existing Case Found';
+                $message = "A case for this area is already active (case #$existingReportId). Your location is already in the cleanup queue.";
             } else {
-                $message = "Database error while saving the report.";
+
+                $sql = "INSERT INTO reports
+                (user_id,image,location,description)
+                VALUES
+                ('$user_id','$escapedImage','$escapedLocation','$escapedDescription')";
+
+                if (mysqli_query($conn, $sql)) {
+                    $reportId = (int) mysqli_insert_id($conn);
+                    createRoleNotification(
+                        $conn,
+                        'New Community Waste Report',
+                        "A new waste report #$reportId has been submitted at $locationLabel and needs risk assessment.",
+                        (int) $user_id,
+                        'environmental_officer',
+                        'waste_report',
+                        $reportId
+                    );
+                    createRoleNotification(
+                        $conn,
+                        'New Community Waste Report',
+                        "A new waste report #$reportId has been submitted at $locationLabel and needs risk assessment.",
+                        (int) $user_id,
+                        'admin',
+                        'waste_report',
+                        $reportId
+                    );
+                    $isSuccess = true;
+                    $pageTitle = "Report Submitted";
+                    $message = "Your waste report has been submitted successfully and is now pending review.";
+                } else {
+                    $message = "Database error while saving the report.";
+                }
             }
         }
     }
@@ -83,22 +131,28 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 <body>
     <main class="page">
-        <section class="card center">
-            <h2><?php echo $pageTitle; ?></h2>
+        <div class="with-sidebar">
+            <aside class="card sidebar-nav">
+                <div class="nav-links">
+                    <a class="btn" href="dashboard.php">Community Home</a>
+                    <a class="btn" href="submit_report.php">Submit Report</a>
+                    <a class="btn" href="my_reports.php">My Reports</a>
+                    <a class="btn" href="pickup_points.php">Pickup Points</a>
+                    <a class="btn" href="../notifications.php">Notifications</a>
+                    <a class="btn btn-danger" href="../logout.php">Logout</a>
+                </div>
+            </aside>
 
-            <?php if ($isSuccess) { ?>
-                <p class="badge approved"><?php echo htmlspecialchars($message); ?></p>
-            <?php } else { ?>
-                <p class="badge rejected"><?php echo htmlspecialchars($message); ?></p>
-            <?php } ?>
+            <section class="card content-panel center">
+                <h2><?php echo $pageTitle; ?></h2>
 
-            <div class="inline-actions" style="justify-content: center;">
-                <a class="btn" href="submit_report.php">Submit Another Report</a>
-                <a class="btn" href="my_reports.php">View My Reports</a>
-                <a class="btn" href="dashboard.php">Back to Dashboard</a>
-                <a class="btn btn-danger" href="../logout.php">Logout</a>
-            </div>
-        </section>
+                <?php if ($isSuccess) { ?>
+                    <p class="badge approved"><?php echo htmlspecialchars($message); ?></p>
+                <?php } else { ?>
+                    <p class="badge rejected"><?php echo htmlspecialchars($message); ?></p>
+                <?php } ?>
+            </section>
+        </div>
     </main>
 </body>
 

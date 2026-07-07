@@ -9,6 +9,7 @@ include("../config/communication.php");
 
 requireRole('environmental_officer');
 ensurePickupPointTables($conn);
+cleanupDuplicateActivePickupPoints($conn);
 ensureCommunicationTables($conn);
 
 $feedback = '';
@@ -21,86 +22,85 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $pointName = trim($_POST['point_name'] ?? '');
         $zoneName = trim($_POST['zone_name'] ?? '');
         $locationNote = trim($_POST['location_note'] ?? '');
-        $sortingRules = trim($_POST['sorting_rules'] ?? 'Organic | Recyclable | Residual | Hazardous');
 
         if ($pointName === '' || $zoneName === '' || $locationNote === '') {
-            $feedback = 'Pickup point name, zone, and location are required.';
+            $feedback = 'Point name, zone, and location are required.';
             $feedbackType = 'rejected';
-        } elseif (createPickupPoint($conn, $pointName, $zoneName, $locationNote, $sortingRules, (int) $_SESSION['user_id'])) {
-            $feedback = 'Pickup point created successfully.';
+        } elseif (!isValidKiberaDivision($zoneName)) {
+            $feedback = 'Please select a valid Kibera division.';
+            $feedbackType = 'rejected';
         } else {
-            $feedback = 'Unable to create pickup point.';
-            $feedbackType = 'rejected';
-        }
-    } elseif ($action === 'assign_task') {
-        $pointId = (int) ($_POST['pickup_point_id'] ?? 0);
-        $collectorId = (int) ($_POST['collector_user_id'] ?? 0);
-        $scheduledDate = trim($_POST['scheduled_date'] ?? '');
+            $sortingRules = 'Organic | Recyclable | Residual | Hazardous';
 
-        if ($pointId <= 0 || $collectorId <= 0 || $scheduledDate === '') {
-            $feedback = 'Pickup point, collector, and schedule date are required.';
+            if (createPickupPoint($conn, $pointName, $zoneName, $locationNote, $sortingRules, (int) $_SESSION['user_id'])) {
+                $feedback = 'Pickup point added successfully.';
+            } else {
+                $feedback = 'Unable to add pickup point.';
+                $feedbackType = 'rejected';
+            }
+        }
+    } elseif ($action === 'update_point_location') {
+        $pointId = (int) ($_POST['pickup_point_id'] ?? 0);
+        $locationNote = trim($_POST['location_note'] ?? '');
+
+        if ($pointId <= 0 || $locationNote === '') {
+            $feedback = 'Pickup point and new location are required.';
             $feedbackType = 'rejected';
-        } elseif (createPickupTask($conn, $pointId, $collectorId, $scheduledDate, (int) $_SESSION['user_id'])) {
-            $taskId = (int) mysqli_insert_id($conn);
-            createUserNotification(
-                $conn,
-                'New Pickup Task Assigned',
-                "You have been assigned a pickup task on $scheduledDate. Open your pickup task page for details.",
-                (int) $_SESSION['user_id'],
-                $collectorId,
-                'pickup_task',
-                $taskId
-            );
-            createRoleNotification(
-                $conn,
-                'Pickup Task Assignment Logged',
-                "Officer assigned task #$taskId to collector user #$collectorId for $scheduledDate.",
-                (int) $_SESSION['user_id'],
-                'admin',
-                'pickup_task',
-                $taskId
-            );
-            $feedback = 'Pickup task assigned successfully.';
         } else {
-            $feedback = 'Unable to assign pickup task.';
+            $escapedLocation = mysqli_real_escape_string($conn, $locationNote);
+            $updated = mysqli_query(
+                $conn,
+                "UPDATE pickup_points
+                SET location_note='$escapedLocation'
+                WHERE id='$pointId' AND is_active='1'
+                LIMIT 1"
+            );
+
+            if ($updated) {
+                $feedback = 'Pickup point location updated successfully.';
+            } else {
+                $feedback = 'Unable to update pickup point location.';
+                $feedbackType = 'rejected';
+            }
+        }
+    } elseif ($action === 'remove_point') {
+        $pointId = (int) ($_POST['pickup_point_id'] ?? 0);
+
+        if ($pointId <= 0) {
+            $feedback = 'Invalid pickup point selected.';
             $feedbackType = 'rejected';
+        } else {
+            $updated = mysqli_query(
+                $conn,
+                "UPDATE pickup_points
+                SET is_active='0'
+                WHERE id='$pointId'
+                LIMIT 1"
+            );
+
+            if ($updated) {
+                $feedback = 'Pickup point removed from active list.';
+            } else {
+                $feedback = 'Unable to remove pickup point.';
+                $feedbackType = 'rejected';
+            }
         }
     }
 }
 
 $pickupPoints = mysqli_query(
     $conn,
-    "SELECT pp.* FROM pickup_points pp ORDER BY pp.id DESC"
+    "SELECT pp.* FROM pickup_points pp WHERE pp.is_active='1' ORDER BY pp.id ASC"
 );
 
-$collectors = mysqli_query(
-    $conn,
-    "SELECT id, fullname, email FROM users WHERE role='garbage_collector' ORDER BY fullname ASC"
-);
+$pickupPointRows = [];
+if ($pickupPoints) {
+    while ($pointRow = mysqli_fetch_assoc($pickupPoints)) {
+        $pickupPointRows[] = $pointRow;
+    }
+}
 
-$pointOptions = mysqli_query(
-    $conn,
-    "SELECT id, point_name, zone_name FROM pickup_points WHERE is_active='1' ORDER BY point_name ASC"
-);
-
-$tasks = mysqli_query(
-    $conn,
-    "SELECT pt.*, pp.point_name, pp.zone_name, u.fullname AS collector_name
-    FROM pickup_tasks pt
-    INNER JOIN pickup_points pp ON pp.id = pt.pickup_point_id
-    INNER JOIN users u ON u.id = pt.collector_user_id
-    ORDER BY pt.scheduled_date DESC, pt.id DESC"
-);
-
-$sortingLogs = mysqli_query(
-    $conn,
-    "SELECT psl.*, pp.point_name, u.fullname AS logger_name
-    FROM pickup_sorting_logs psl
-    INNER JOIN pickup_points pp ON pp.id = psl.pickup_point_id
-    INNER JOIN users u ON u.id = psl.logged_by
-    ORDER BY psl.logged_at DESC
-    LIMIT 30"
-);
+$divisionOptions = getKiberaDivisions();
 
 ?>
 
@@ -114,65 +114,45 @@ $sortingLogs = mysqli_query(
 
 <body>
     <main class="page">
-        <section class="card">
-            <h2>Pickup Point Coordination</h2>
-            <p class="small-muted">Manage pickup points in the selected area, assign collection tasks, and oversee waste
-                sorting quality.</p>
+        <div class="with-sidebar">
+            <aside class="card sidebar-nav">
+                <div class="nav-links">
+                    <a class="btn" href="dashboard.php">Home</a>
+                    <a class="btn" href="verify_reports.php">Verify Waste Reports</a>
+                    <a class="btn" href="manage_collectors.php">Manage Collectors</a>
+                    <a class="btn" href="manage_pickup_points.php">Manage Pickup Points</a>
+                    <a class="btn" href="../notifications.php">Notifications</a>
+                    <a class="btn btn-danger" href="../logout.php">Logout</a>
+                </div>
+            </aside>
+
+            <section class="card content-panel">
+                <h2>Pickup Point Coordination</h2>
+                <p class="small-muted">Management of waste colllection within the kibera division.</p>
 
             <?php if ($feedback !== '') { ?>
                 <p class="badge <?php echo $feedbackType; ?>"><?php echo htmlspecialchars($feedback); ?></p>
             <?php } ?>
 
-            <h3>Create Pickup Point</h3>
+            <h3>Add Pickup Point Location</h3>
             <form action="manage_pickup_points.php" method="POST">
                 <input type="hidden" name="action" value="create_point">
 
-                <label for="point_name">Pickup Point Name</label>
+                <label for="point_name">Point Name</label>
                 <input id="point_name" type="text" name="point_name" required>
 
-                <label for="zone_name">Zone Name</label>
-                <input id="zone_name" type="text" name="zone_name" placeholder="Example: North Zone" required>
-
-                <label for="location_note">Location Description</label>
-                <input id="location_note" type="text" name="location_note" placeholder="Example: Near Market Entrance"
-                    required>
-
-                <label for="sorting_rules">Sorting Rules</label>
-                <textarea id="sorting_rules" name="sorting_rules"
-                    required>Organic | Recyclable | Residual | Hazardous</textarea>
-
-                <button type="submit">Create Pickup Point</button>
-            </form>
-
-            <h3>Assign Pickup Task</h3>
-            <form action="manage_pickup_points.php" method="POST">
-                <input type="hidden" name="action" value="assign_task">
-
-                <label for="pickup_point_id">Pickup Point</label>
-                <select id="pickup_point_id" name="pickup_point_id" required>
-                    <option value="">Select Pickup Point</option>
-                    <?php while ($point = mysqli_fetch_assoc($pointOptions)) { ?>
-                        <option value="<?php echo (int) $point['id']; ?>">
-                            <?php echo htmlspecialchars($point['point_name'] . ' - ' . $point['zone_name']); ?>
-                        </option>
+                <label for="zone_name">Zone</label>
+                <select id="zone_name" name="zone_name" required>
+                    <option value="">Select Division</option>
+                    <?php foreach ($divisionOptions as $division) { ?>
+                        <option value="<?php echo htmlspecialchars($division); ?>"><?php echo htmlspecialchars($division); ?></option>
                     <?php } ?>
                 </select>
 
-                <label for="collector_user_id">Assign Garbage Collector</label>
-                <select id="collector_user_id" name="collector_user_id" required>
-                    <option value="">Select Collector</option>
-                    <?php while ($collector = mysqli_fetch_assoc($collectors)) { ?>
-                        <option value="<?php echo (int) $collector['id']; ?>">
-                            <?php echo htmlspecialchars($collector['fullname'] . ' (' . $collector['email'] . ')'); ?>
-                        </option>
-                    <?php } ?>
-                </select>
+                <label for="location_note">Location</label>
+                <input id="location_note" type="text" name="location_note" required>
 
-                <label for="scheduled_date">Scheduled Date</label>
-                <input id="scheduled_date" type="date" name="scheduled_date" min="<?php echo date('Y-m-d'); ?>"
-                    required>
-
-                <button type="submit">Assign Task</button>
+                <button type="submit">Add Pickup Point</button>
             </form>
 
             <h3>Pickup Points</h3>
@@ -182,73 +162,36 @@ $sortingLogs = mysqli_query(
                     <th>Point Name</th>
                     <th>Zone</th>
                     <th>Location</th>
-                    <th>Sorting Rules</th>
+                    <th>Edit Location</th>
+                    <th>Remove</th>
                 </tr>
-                <?php while ($row = mysqli_fetch_assoc($pickupPoints)) { ?>
+                <?php foreach ($pickupPointRows as $row) { ?>
                     <tr>
                         <td><?php echo (int) $row['id']; ?></td>
                         <td><?php echo htmlspecialchars($row['point_name']); ?></td>
                         <td><?php echo htmlspecialchars($row['zone_name']); ?></td>
                         <td><?php echo htmlspecialchars($row['location_note']); ?></td>
-                        <td><?php echo htmlspecialchars($row['sorting_rules']); ?></td>
+                        <td>
+                            <form action="manage_pickup_points.php" method="POST" style="display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                                <input type="hidden" name="action" value="update_point_location">
+                                <input type="hidden" name="pickup_point_id" value="<?php echo (int) $row['id']; ?>">
+                                <input type="text" name="location_note" value="<?php echo htmlspecialchars($row['location_note']); ?>" style="width: 220px; margin-bottom: 0;" required>
+                                <button type="submit">Save</button>
+                            </form>
+                        </td>
+                        <td>
+                            <form action="manage_pickup_points.php" method="POST" onsubmit="return confirm('Remove this pickup point from active locations?');">
+                                <input type="hidden" name="action" value="remove_point">
+                                <input type="hidden" name="pickup_point_id" value="<?php echo (int) $row['id']; ?>">
+                                <button type="submit" class="btn-danger">Remove</button>
+                            </form>
+                        </td>
                     </tr>
                 <?php } ?>
             </table>
 
-            <h3>Assigned Pickup Tasks</h3>
-            <table>
-                <tr>
-                    <th>Task ID</th>
-                    <th>Pickup Point</th>
-                    <th>Zone</th>
-                    <th>Collector</th>
-                    <th>Scheduled Date</th>
-                    <th>Status</th>
-                </tr>
-                <?php while ($task = mysqli_fetch_assoc($tasks)) { ?>
-                    <tr>
-                        <td><?php echo (int) $task['id']; ?></td>
-                        <td><?php echo htmlspecialchars($task['point_name']); ?></td>
-                        <td><?php echo htmlspecialchars($task['zone_name']); ?></td>
-                        <td><?php echo htmlspecialchars($task['collector_name']); ?></td>
-                        <td><?php echo htmlspecialchars($task['scheduled_date']); ?></td>
-                        <td><span class="badge pending"><?php echo htmlspecialchars($task['status']); ?></span></td>
-                    </tr>
-                <?php } ?>
-            </table>
-
-            <h3>Recent Sorting Logs</h3>
-            <table>
-                <tr>
-                    <th>Pickup Point</th>
-                    <th>Logged By</th>
-                    <th>Organic (kg)</th>
-                    <th>Recyclable (kg)</th>
-                    <th>Residual (kg)</th>
-                    <th>Hazardous (kg)</th>
-                    <th>Contamination</th>
-                    <th>Logged At</th>
-                </tr>
-                <?php while ($log = mysqli_fetch_assoc($sortingLogs)) { ?>
-                    <tr>
-                        <td><?php echo htmlspecialchars($log['point_name']); ?></td>
-                        <td><?php echo htmlspecialchars($log['logger_name']); ?></td>
-                        <td><?php echo htmlspecialchars($log['organic_kg']); ?></td>
-                        <td><?php echo htmlspecialchars($log['recyclable_kg']); ?></td>
-                        <td><?php echo htmlspecialchars($log['residual_kg']); ?></td>
-                        <td><?php echo htmlspecialchars($log['hazardous_kg']); ?></td>
-                        <td><?php echo htmlspecialchars($log['contamination_level']); ?></td>
-                        <td><?php echo htmlspecialchars($log['logged_at']); ?></td>
-                    </tr>
-                <?php } ?>
-            </table>
-
-            <div class="inline-actions">
-                <a class="btn" href="dashboard.php">Back to Dashboard</a>
-                <a class="btn" href="manage_cleanup.php">Manage Cleanup Events</a>
-                <a class="btn btn-danger" href="../logout.php">Logout</a>
-            </div>
-        </section>
+            </section>
+        </div>
     </main>
 </body>
 

@@ -43,6 +43,28 @@ function createRoleNotification(
     return mysqli_query($conn, $sql) === true;
 }
 
+function createBroadcastNotification(
+    mysqli $conn,
+    string $title,
+    string $message,
+    int $senderUserId,
+    ?string $relatedType = null,
+    ?int $relatedId = null
+): bool {
+    $escapedTitle = mysqli_real_escape_string($conn, $title);
+    $escapedMessage = mysqli_real_escape_string($conn, $message);
+    $escapedRelatedType = $relatedType === null ? 'NULL' : "'" . mysqli_real_escape_string($conn, $relatedType) . "'";
+    $escapedRelatedId = $relatedId === null ? 'NULL' : (string) $relatedId;
+
+    $sql = "INSERT INTO workflow_notifications(
+        title, message, sender_user_id, recipient_user_id, recipient_role, related_type, related_id
+    ) VALUES(
+        '$escapedTitle', '$escapedMessage', '$senderUserId', NULL, NULL, $escapedRelatedType, $escapedRelatedId
+    )";
+
+    return mysqli_query($conn, $sql) === true;
+}
+
 function createUserNotification(
     mysqli $conn,
     string $title,
@@ -74,7 +96,9 @@ function getUnreadNotificationCount(mysqli $conn, int $userId, string $userRole)
         $conn,
         "SELECT COUNT(*) AS total FROM workflow_notifications
         WHERE is_read='0' AND (
-            recipient_user_id='$userId' OR (recipient_user_id IS NULL AND recipient_role='$escapedRole')
+            recipient_user_id='$userId' OR
+            (recipient_user_id IS NULL AND recipient_role='$escapedRole') OR
+            (recipient_user_id IS NULL AND recipient_role IS NULL)
         )"
     );
 

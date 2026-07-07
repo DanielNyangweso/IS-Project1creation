@@ -28,15 +28,22 @@ WHERE report_id='$report_id'"
 
 <body>
     <main class="page">
-        <section class="card center">
-            <h2>Report Rejected</h2>
-            <p>The selected report has been marked as rejected.</p>
+        <div class="with-sidebar">
+            <aside class="card sidebar-nav">
+                <div class="nav-links">
+                    <a class="btn" href="dashboard.php">Home</a>
+                    <a class="btn" href="verify_reports.php">Verify Waste Reports</a>
+                    <a class="btn" href="manage_pickup_points.php">Manage Pickup Points</a>
+                    <a class="btn" href="../notifications.php">Notifications</a>
+                    <a class="btn btn-danger" href="../logout.php">Logout</a>
+                </div>
+            </aside>
 
-            <div class="inline-actions" style="justify-content: center;">
-                <a class="btn" href="verify_reports.php">Back to Pending Reports</a>
-                <a class="btn btn-danger" href="../logout.php">Logout</a>
-            </div>
-        </section>
+            <section class="card content-panel center">
+                <h2>Report Rejected</h2>
+                <p>The selected report has been marked as rejected.</p>
+            </section>
+        </div>
     </main>
 </body>
 

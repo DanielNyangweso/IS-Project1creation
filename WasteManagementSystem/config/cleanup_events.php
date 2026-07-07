@@ -128,18 +128,16 @@ function awardCleanupParticipant(mysqli $conn, int $participantId): bool
 
     $participant = mysqli_fetch_assoc($participantResult);
 
-    if ((int) $participant['points_awarded'] === 1) {
+    if ((int) $participant['attended'] === 1) {
         return false;
     }
-
-    $userId = (int) $participant['user_id'];
 
     mysqli_begin_transaction($conn);
 
     try {
         $updateSql = "UPDATE cleanup_participants
-        SET attended='1', points_awarded='1', awarded_at=NOW()
-        WHERE id='$participantId' AND points_awarded='0'";
+        SET attended='1'
+        WHERE id='$participantId' AND attended='0'";
 
         mysqli_query($conn, $updateSql);
 
@@ -147,12 +145,6 @@ function awardCleanupParticipant(mysqli $conn, int $participantId): bool
             mysqli_rollback($conn);
             return false;
         }
-
-        mysqli_query(
-            $conn,
-            "INSERT INTO rewards(user_id, points)
-            VALUES('$userId', '20')"
-        );
 
         mysqli_commit($conn);
         return true;

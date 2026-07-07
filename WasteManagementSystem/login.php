@@ -21,9 +21,17 @@
     ?>
 
     <main class="page">
-        <section class="card">
-            <h2>Waste Management System Login</h2>
-            <p class="small-muted">Sign in to continue.</p>
+        <div class="with-sidebar">
+            <aside class="card sidebar-nav">
+                <div class="nav-links">
+                    <a class="btn" href="register.php">Create Account</a>
+                    <a class="btn" href="index.php">Back to Home</a>
+                </div>
+            </aside>
+
+            <section class="card content-panel">
+                <h2>Waste Management System Login</h2>
+                <p class="small-muted">Sign in to continue.</p>
 
             <?php if ($error != '') { ?>
                 <p class="badge rejected"><?php echo htmlspecialchars($error); ?></p>
@@ -43,11 +51,10 @@
                 <button type="submit">Login</button>
             </form>
 
-            <div class="inline-actions">
-                <a class="btn" href="register.php">Create Account</a>
-                <a class="btn" href="index.php">Back to Home</a>
-            </div>
-        </section>
+            <p class="small-muted"><a href="forgot_password.php">Forgot your password?</a></p>
+
+            </section>
+        </div>
     </main>
 
 </body>
