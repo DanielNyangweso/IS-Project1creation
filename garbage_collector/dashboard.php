@@ -92,8 +92,8 @@ $loginSuccessMessage = popFlashMessage('flash_success');
             <aside class="card sidebar-nav">
                 <div class="nav-links">
                     <a class="btn" href="dashboard.php">Home</a>
-                    <a class="btn" href="report_collections.php">Area Collection Reports</a>
                     <a class="btn" href="pickup_tasks.php">View Tasks</a>
+                    <a class="btn" href="report_collections.php">View Collection Reports</a>
                     <a class="btn" href="../notifications.php">Notifications (<?php echo $unreadNotifications; ?>)</a>
                     <a class="btn btn-danger" href="<?php echo htmlspecialchars(appUrl('logout.php')); ?>">Logout</a>
                 </div>

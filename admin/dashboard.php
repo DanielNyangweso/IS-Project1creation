@@ -220,7 +220,6 @@ $loginSuccessMessage = popFlashMessage('flash_success');
 
             <?php if ($canCommunicate) { ?>
                 <h3>Communication Center</h3>
-                <p class="small-muted">Send updates to all users, community members, or garbage collectors.</p>
 
                 <?php if ($messageFeedback !== '') { ?>
                     <p class="badge <?php echo $messageFeedbackType; ?>"><?php echo htmlspecialchars($messageFeedback); ?></p>

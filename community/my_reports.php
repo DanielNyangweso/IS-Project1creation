@@ -104,9 +104,8 @@ if ($downloadMonthly) {
     $downloadSql = "SELECT r.report_id, r.created_at, r.location, r.description, r.status,
     COALESCE(r.risk_level, 'Unrated') AS risk_level,
     COALESCE(c.fullname, 'Not assigned yet') AS collector_name,
-    COALESCE(r.collection_completed_at, 'Pending') AS collection_completed_at,
-    COALESCE(r.delivered_at, 'Pending') AS delivered_at,
-    COALESCE(r.verification_note, 'Pending') AS verification_note
+    r.collection_completed_at,
+    r.verification_note
     FROM reports r
     LEFT JOIN users c ON c.id = r.collector_user_id
     WHERE r.user_id='$user_id'
@@ -130,7 +129,6 @@ if ($downloadMonthly) {
         'Risk',
         'Collector',
         'Collection Time',
-        'Delivery Time',
         'Officer Note'
     ]);
 
@@ -144,9 +142,8 @@ if ($downloadMonthly) {
                 $downloadRow['status'],
                 $downloadRow['risk_level'],
                 $downloadRow['collector_name'],
-                $downloadRow['collection_completed_at'],
-                $downloadRow['delivered_at'],
-                $downloadRow['verification_note']
+                ($downloadRow['collection_completed_at'] ?? '') !== '' ? $downloadRow['collection_completed_at'] : 'Not collected yet',
+                ($downloadRow['verification_note'] ?? '') !== '' ? $downloadRow['verification_note'] : 'No note yet'
             ]);
         }
     }
@@ -281,7 +278,6 @@ $monthlyDownloadQuery = http_build_query([
                     <th>Risk</th>
                     <th>Collector</th>
                     <th>Collection Time</th>
-                    <th>Delivery Time</th>
                     <th>Officer Note</th>
                 </tr>
 
@@ -342,11 +338,9 @@ $monthlyDownloadQuery = http_build_query([
 
                         <td><?php echo htmlspecialchars($row['collector_name'] ?? 'Not assigned yet'); ?></td>
 
-                        <td><?php echo htmlspecialchars($row['collection_completed_at'] ?? 'Pending'); ?></td>
+                        <td><?php echo htmlspecialchars(($row['collection_completed_at'] ?? '') !== '' ? $row['collection_completed_at'] : 'Not collected yet'); ?></td>
 
-                        <td><?php echo htmlspecialchars($row['delivered_at'] ?? 'Pending'); ?></td>
-
-                        <td><?php echo htmlspecialchars($row['verification_note'] ?? 'Pending'); ?></td>
+                        <td><?php echo htmlspecialchars(($row['verification_note'] ?? '') !== '' ? $row['verification_note'] : 'No note yet'); ?></td>
 
                     </tr>
 
@@ -357,7 +351,7 @@ $monthlyDownloadQuery = http_build_query([
                 if (!$hasRows) {
                     ?>
                     <tr>
-                        <td colspan="11" class="small-muted center">No reports found for the selected view.</td>
+                        <td colspan="10" class="small-muted center">No reports found for the selected view.</td>
                     </tr>
                     <?php
                 }

@@ -384,12 +384,11 @@ $monthlyDownloadQuery = http_build_query([
 
 <!DOCTYPE html>
 <html>
-                    <th>Current Proof</th>
 <head>
     <title>Area Collection Reports</title>
     <link rel="stylesheet" href="../css/theme.css">
     <style>
-                    <th>Cleanup Proof Action</th>
+    .report-filters {
             display: grid;
             grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
             gap: 10px;
@@ -408,8 +407,8 @@ $monthlyDownloadQuery = http_build_query([
             <aside class="card sidebar-nav">
                 <div class="nav-links">
                     <a class="btn" href="dashboard.php">Home</a>
-                    <a class="btn" href="report_collections.php">Area Collection Reports</a>
                     <a class="btn" href="pickup_tasks.php">View Tasks</a>
+                    <a class="btn" href="report_collections.php">View Collection Reports</a>
                     <a class="btn" href="../notifications.php">Notifications (<?php echo $unreadNotifications; ?>)</a>
                     <a class="btn btn-danger" href="<?php echo htmlspecialchars(appUrl('logout.php')); ?>">Logout</a>
                 </div>

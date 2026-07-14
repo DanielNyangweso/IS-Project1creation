@@ -7,7 +7,8 @@ if (session_status() === PHP_SESSION_NONE) {
 function getApplicationBasePath(): string
 {
     $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
-    $scriptDir = trim(dirname($scriptName), '/');
+    // dirname() may return backslashes on Windows even when input uses '/'.
+    $scriptDir = trim(str_replace('\\', '/', dirname($scriptName)), '/');
 
     if ($scriptDir === '' || $scriptDir === '.') {
         return '';

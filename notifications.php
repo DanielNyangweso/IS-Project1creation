@@ -121,8 +121,8 @@ if ($userRole === 'admin') {
 } elseif ($userRole === 'garbage_collector') {
     $navLinks = [
         ['href' => 'garbage_collector/dashboard.php', 'label' => 'Home'],
-        ['href' => 'garbage_collector/report_collections.php', 'label' => 'Area Collection Reports'],
         ['href' => 'garbage_collector/pickup_tasks.php', 'label' => 'View Tasks'],
+        ['href' => 'garbage_collector/report_collections.php', 'label' => 'View Collection Reports'],
     ];
 } elseif ($userRole === 'community_member') {
     $navLinks = [
