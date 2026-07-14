@@ -6,6 +6,7 @@ if (session_status() === PHP_SESSION_NONE) {
 
 function getApplicationBasePath(): string
 {
+    // Build a consistent web path prefix so links work from role subfolders.
     $scriptName = str_replace('\\', '/', (string) ($_SERVER['SCRIPT_NAME'] ?? ''));
     // dirname() may return backslashes on Windows even when input uses '/'.
     $scriptDir = trim(str_replace('\\', '/', dirname($scriptName)), '/');
@@ -39,11 +40,13 @@ function appUrl(string $relativePath): string
 
 function requireRole(string $role): void
 {
+    // Block unauthenticated access.
     if (!isset($_SESSION['user_id']) || !isset($_SESSION['role'])) {
         header('Location: ' . appUrl('login.php?error=Please+log+in+first'));
         exit;
     }
 
+    // Block users with the wrong role.
     if ($_SESSION['role'] !== $role) {
         header('Location: ' . appUrl('login.php?error=Access+denied+for+this+section'));
         exit;
@@ -52,6 +55,7 @@ function requireRole(string $role): void
 
 function requireAnyRole(array $roles): void
 {
+    // Block unauthenticated access.
     if (!isset($_SESSION['user_id']) || !isset($_SESSION['role'])) {
         header('Location: ' . appUrl('login.php?error=Please+log+in+first'));
         exit;
@@ -66,6 +70,7 @@ function requireAnyRole(array $roles): void
 
 function popFlashMessage(string $key): string
 {
+    // Read-once message helper for post-redirect feedback.
     if (!isset($_SESSION[$key])) {
         return '';
     }

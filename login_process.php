@@ -5,6 +5,7 @@ session_start();
 include("config/db.php");
 include("config/password_reset.php");
 
+// Ensure account activation flag exists for legacy databases.
 function ensureUsersIsActiveColumn(mysqli $conn): void
 {
     $columnCheck = mysqli_query($conn, "SHOW COLUMNS FROM users LIKE 'is_active'");
@@ -21,6 +22,7 @@ function ensureUsersIsActiveColumn(mysqli $conn): void
 ensureUserSafeWordColumn($conn);
 ensureUsersIsActiveColumn($conn);
 
+// Read and validate submitted credentials.
 $email = trim($_POST['email']);
 $password = $_POST['password'];
 
@@ -38,6 +40,7 @@ if (mysqli_num_rows($result) == 1) {
 
     $user = mysqli_fetch_assoc($result);
 
+    // Support both hashed passwords and legacy plain-text records.
     $passwordMatches = false;
 
     if (password_verify($password, $user['password'])) {
@@ -58,6 +61,7 @@ if (mysqli_num_rows($result) == 1) {
     }
 
     $role = (string) ($user['role'] ?? '');
+    // Normalize specialized admin roles to the main admin role.
     if (in_array($role, ['account_admin', 'operations_admin', 'communications_admin'], true)) {
         $role = 'admin';
     }
@@ -68,6 +72,7 @@ if (mysqli_num_rows($result) == 1) {
 
     $dashboardPath = '';
 
+    // Role-based access control and redirection to the appropriate dashboard.
     if ($role == 'community_member') {
         $dashboardPath = 'community/dashboard.php';
     } elseif ($role == 'garbage_collector') {
@@ -81,12 +86,14 @@ if (mysqli_num_rows($result) == 1) {
         exit;
     }
 
+    // Force safe-word setup once before entering the dashboard.
     $safeWordHash = trim((string) ($user['safe_word_hash'] ?? ''));
     if ($safeWordHash === '') {
         header("Location: set_safe_word.php?next=" . urlencode($dashboardPath));
         exit;
     }
 
+    // Flash message is shown on the next page load after redirect.
     $_SESSION['flash_success'] = 'You have successfully logged in.';
 
     header("Location: $dashboardPath");

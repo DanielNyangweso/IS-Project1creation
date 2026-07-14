@@ -18,6 +18,7 @@ $next = trim($_GET['next'] ?? ($_POST['next'] ?? ''));
 $error = '';
 $success = '';
 
+// Only allow known internal redirect targets.
 $allowedNext = [
     'community/dashboard.php',
     'garbage_collector/dashboard.php',
@@ -45,6 +46,7 @@ $userSql = "SELECT password, safe_word_hash FROM users WHERE id='$userId' LIMIT 
 $userResult = mysqli_query($conn, $userSql);
 $user = ($userResult && mysqli_num_rows($userResult) === 1) ? mysqli_fetch_assoc($userResult) : null;
 
+// If session user no longer exists, force clean logout.
 if ($user === null) {
     header('Location: logout.php');
     exit;
@@ -60,6 +62,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $storedPassword = (string) ($user['password'] ?? '');
     $passwordMatches = false;
 
+    // Support both hashed passwords and legacy plain-text records.
     if ($currentPassword !== '') {
         if (password_verify($currentPassword, $storedPassword)) {
             $passwordMatches = true;

@@ -11,6 +11,7 @@
     $error = '';
     $success = '';
 
+    // Read feedback messages passed via query string after redirects.
     if (isset($_GET['error'])) {
         $error = $_GET['error'];
     }
